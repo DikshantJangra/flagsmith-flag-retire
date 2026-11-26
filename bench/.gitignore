@@ -1,0 +1,6 @@
+.secrets/
+env.sh
+# raw transcripts hold local paths; summaries, usage and grades are kept
+results/**/turn*.jsonl
+results/**/turn*.err
+results/pilot-*/
