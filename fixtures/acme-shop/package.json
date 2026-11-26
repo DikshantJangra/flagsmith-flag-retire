@@ -1,0 +1,10 @@
+{
+  "name": "acme-shop",
+  "private": true,
+  "type": "module",
+  "version": "1.0.0",
+  "description": "Fixture app for flagsmith-flag-retire evals: JS and Python call sites, a constant registry, a dynamic key and a CI gate.",
+  "scripts": {
+    "test": "node --test test/*.test.js && python3 -m unittest discover -s tests -q"
+  }
+}
