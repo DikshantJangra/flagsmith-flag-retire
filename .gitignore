@@ -1,0 +1,8 @@
+.flagsmith-retire/
+.DS_Store
+*-workspace/
+*-workspace.origin.git/
+__pycache__/
+node_modules/
+dist/
+evals/results/
