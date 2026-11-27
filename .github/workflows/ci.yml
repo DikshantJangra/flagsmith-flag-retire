@@ -1,0 +1,47 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest] # macOS runs the scripts on stock bash 3.2
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Tools
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update -qq && sudo apt-get install -y -qq ripgrep jq shellcheck >/dev/null
+          else brew install ripgrep shellcheck >/dev/null; fi
+      - name: Offline tests (stubbed Flagsmith CLI)
+        run: bash tests/run.sh
+      - name: Shellcheck
+        run: shellcheck -x -S warning skills/flagsmith-flag-retire/scripts/*.sh tests/run.sh tests/stub/flagsmith bench/*.sh
+
+  skill:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Agent Skills spec
+        run: uvx --from skills-ref agentskills validate skills/flagsmith-flag-retire
+      - name: Size budget (SKILL.md body under 500 lines / 5k tokens)
+        run: |
+          body=$(awk 'f>=2; /^---$/{f++}' skills/flagsmith-flag-retire/SKILL.md)
+          lines=$(printf '%s\n' "$body" | wc -l); words=$(printf '%s\n' "$body" | wc -w)
+          echo "SKILL.md body: $lines lines, $words words"
+          [ "$lines" -lt 500 ] && [ "$words" -lt 3000 ]
+      - name: No secrets or network fetches in the skill
+        run: |
+          ! grep -rEn '(api_key|API_KEY)[[:space:]]*=[[:space:]]*["'"'"'][A-Za-z0-9]{16,}|ser\.[A-Za-z0-9]{20,}|[A-Za-z0-9]{8}\.[A-Za-z0-9]{32,}' skills/ tests/ fixtures/
+          ! grep -rEn '\b(curl|wget|nc|Invoke-WebRequest)\b' skills/flagsmith-flag-retire/scripts/
+          ! grep -rEn 'auth token' skills/flagsmith-flag-retire/scripts/
