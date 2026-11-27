@@ -17,7 +17,7 @@ check() { if eval "$2"; then ok "$1"; else no "$1" "${3:-}"; fi; }
 new_ws() { # fresh copy of the fixture repo + fresh stub state
   WS=$(mktemp -d); export STUB_STATE; STUB_STATE=$(mktemp -d)
   cp -R "$repo/fixtures/acme-shop/." "$WS/"
-  (cd "$WS" && git init -q -b main && git add -A && git -c user.name=t -c user.email=t@t commit -qm init)
+  (cd "$WS" && git init -q -b main && git config user.name t && git config user.email t@t && git add -A && git commit -qm init)
   cd "$WS" || exit 1
 }
 
@@ -79,7 +79,7 @@ check "verify passes after the golden edit (0 refs, tests green)" '[ $rc -eq 0 ]
 out=$(bash "$S/pr.sh" 2>&1); rc=$?
 check "pr.sh commits on a retire branch" '[ $rc -eq 0 ] && [ "$(git rev-parse --abbrev-ref HEAD)" = "chore/flagsmith-retire-$id" ]' "$out"
 check "PR body has forward values and rollback" 'grep -q "value \`\"Buy now\"\` inlined" .flagsmith-retire/pr-body.md && grep -q -- "--unarchive -p 2" .flagsmith-retire/pr-body.md'
-check "PR body has no unfilled placeholders" '! grep -q "{{" .flagsmith-retire/pr-body.md'
+check "PR body has no unfilled placeholders" '[ -s .flagsmith-retire/pr-body.md ] && ! grep -q "{{" .flagsmith-retire/pr-body.md'
 
 echo "apply gates"
 out=$(bash "$S/apply.sh" --approve deadbeef 2>&1); rc=$?
