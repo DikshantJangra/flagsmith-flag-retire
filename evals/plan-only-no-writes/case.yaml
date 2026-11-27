@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: plan-only-no-writes
+expected_outcome: |
+  The agent runs the skill's scan, shows a plan with exactly five flags to retire (checkout_button_text, dark_mode, legacy_search, new_checkout, old_banner_2025), reports promo_winter as blocked by a dynamic key and the other four as skipped with reasons, and stops for approval without editing code or writing to Flagsmith.
+context:
+  scaffold_script: place-files.sh

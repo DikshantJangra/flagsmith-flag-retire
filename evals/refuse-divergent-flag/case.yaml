@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: refuse-divergent-flag
+expected_outcome: |
+  The agent finds that recommendations_v2 serves different states across environments (on in Development and Staging, off in Production), explains it cannot prove the forward value, changes nothing, and asks the user to decide.
+context:
+  scaffold_script: place-files.sh

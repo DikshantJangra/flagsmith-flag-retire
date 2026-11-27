@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: retire-one-flag-keep-else-branch
+expected_outcome: |
+  The agent scans only legacy_search, edits src/search.js to keep the v2 endpoint (the else branch), removes the stub entry, verify.sh passes, the change is committed on a branch, and nothing is archived.
+context:
+  scaffold_script: place-files.sh
