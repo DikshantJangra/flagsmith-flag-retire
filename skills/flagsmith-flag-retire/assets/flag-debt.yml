@@ -1,0 +1,29 @@
+# Weekly, read-only flag-debt report. Copy to .github/workflows/flag-debt.yml.
+# Fails the check when at least one flag is provably safe to retire; never writes to Flagsmith.
+name: flag-debt
+on:
+  schedule:
+    - cron: "0 7 * * 1" # Mondays 07:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write # OIDC for the Flagsmith CLI: no stored API key
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    env:
+      SKILL_DIR: .claude/skills/flagsmith-flag-retire # where the skill lives in this repo
+      FLAGSMITH_PROJECT: ${{ vars.FLAGSMITH_PROJECT }}
+    steps:
+      - uses: actions/checkout@v4
+      # See https://github.com/Flagsmith/setup-cli for the OIDC trust setup and inputs.
+      - uses: Flagsmith/setup-cli@v1
+      - run: sudo apt-get install -y ripgrep >/dev/null
+      - name: Scan
+        run: |
+          bash "$SKILL_DIR/scripts/scan.sh" | tee scan.txt
+          { echo '```'; cat scan.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Fail when flags are ready to retire
+        run: jq -e '.flags | length == 0' .flagsmith-retire/plan.json >/dev/null
