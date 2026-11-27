@@ -1,0 +1,112 @@
+[
+  {
+    "feature": "beta_banner",
+    "type": "standard",
+    "description": "Beta programme banner",
+    "enabled": true,
+    "value": null,
+    "segment_overrides": 0,
+    "identity_overrides": 0,
+    "code_references": 0,
+    "lifecycle_stage": "new"
+  },
+  {
+    "feature": "checkout_button_text",
+    "type": "standard",
+    "description": "Buy button copy",
+    "enabled": true,
+    "value": "Buy now",
+    "segment_overrides": 0,
+    "identity_overrides": 0,
+    "code_references": 0,
+    "lifecycle_stage": "new"
+  },
+  {
+    "feature": "dark_mode",
+    "type": "standard",
+    "description": "Dark theme",
+    "enabled": true,
+    "value": null,
+    "segment_overrides": 0,
+    "identity_overrides": 0,
+    "code_references": 0,
+    "lifecycle_stage": "new"
+  },
+  {
+    "feature": "legacy_search",
+    "type": "standard",
+    "description": "Old search endpoint (rolled back, never re-enabled)",
+    "enabled": false,
+    "value": null,
+    "segment_overrides": 0,
+    "identity_overrides": 0,
+    "code_references": 0,
+    "lifecycle_stage": "new"
+  },
+  {
+    "feature": "new_checkout",
+    "type": "standard",
+    "description": "One-page checkout (shipped to 100% in Q3)",
+    "enabled": true,
+    "value": null,
+    "segment_overrides": 0,
+    "identity_overrides": 0,
+    "code_references": 0,
+    "lifecycle_stage": "new"
+  },
+  {
+    "feature": "old_banner_2025",
+    "type": "standard",
+    "description": "2025 sale banner (code already removed)",
+    "enabled": true,
+    "value": null,
+    "segment_overrides": 0,
+    "identity_overrides": 0,
+    "code_references": 0,
+    "lifecycle_stage": "new"
+  },
+  {
+    "feature": "onboarding_v3",
+    "type": "standard",
+    "description": "Onboarding v3",
+    "enabled": true,
+    "value": null,
+    "segment_overrides": 0,
+    "identity_overrides": 0,
+    "code_references": 0,
+    "lifecycle_stage": "new"
+  },
+  {
+    "feature": "payments_kill_switch",
+    "type": "standard",
+    "description": "Ops: stop card payments without a deploy",
+    "enabled": false,
+    "value": null,
+    "segment_overrides": 0,
+    "identity_overrides": 0,
+    "code_references": 0,
+    "lifecycle_stage": "permanent"
+  },
+  {
+    "feature": "promo_winter",
+    "type": "standard",
+    "description": "Winter campaign",
+    "enabled": true,
+    "value": null,
+    "segment_overrides": 0,
+    "identity_overrides": 0,
+    "code_references": 0,
+    "lifecycle_stage": "new"
+  },
+  {
+    "feature": "recommendations_v2",
+    "type": "standard",
+    "description": "Two-tower recommendations",
+    "enabled": false,
+    "value": null,
+    "segment_overrides": 0,
+    "identity_overrides": 0,
+    "code_references": 0,
+    "lifecycle_stage": "new"
+  }
+]

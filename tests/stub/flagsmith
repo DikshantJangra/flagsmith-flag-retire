@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Offline stand-in for the Flagsmith CLI v2, replaying responses captured from a real
+# self-hosted Flagsmith 2.295.2 (tests/fixtures/flagsmith). Only what the skill calls is supported.
+#   STUB_STATE    dir for mutable state (archived feature ids, call log)       [required]
+#   STUB_ARCHIVE  "409" → archive fails like a change-request environment; "500" → generic error
+#   STUB_MUTATE   "<feature name>" → that flag reports a different state (drift)
+set -euo pipefail
+D="$(cd "$(dirname "$0")/../fixtures/flagsmith" && pwd)"
+: "${STUB_STATE:?}"
+touch "$STUB_STATE/archived"
+printf '%s\n' "$*" >>"$STUB_STATE/calls.log"
+
+jqf="" env="" pos=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --jq) jqf=$2; shift 2 ;;
+    -e|--environment) env=$2; shift 2 ;;
+    -p|--project|--api-url|-X|--method) shift 2 ;;
+    --json|--yes|--no-input|--archive|--include-archived) [ "$1" = --archive ] && pos+=("--archive"); shift ;;
+    --version) echo "flagsmith version v2.0.0"; exit 0 ;;
+    *) pos+=("$1"); shift ;;
+  esac
+done
+out() { if [ -n "$jqf" ]; then jq -c "$jqf"; else cat; fi; }
+envfile() { case "$1" in dev_*) echo dev ;; stg_*) echo stg ;; prd_*) echo prd ;; *) echo "unknown env $1" >&2; exit 1 ;; esac; }
+archived_json() { jq -R -s -c 'split("\n") | map(select(length > 0) | tonumber)' "$STUB_STATE/archived"; }
+mutate() { if [ -n "${STUB_MUTATE:-}" ]; then jq --arg n "$STUB_MUTATE" 'map(if .feature == $n then .enabled = (.enabled | not) else . end)'; else cat; fi; }
+
+cmd="${pos[0]:-} ${pos[1]:-}"
+case "$cmd" in
+  "config "*) echo '{"project":{"value":2,"source":"config"},"apiUrl":{"value":"http://stub.invalid","source":"config"}}' | out ;;
+  "auth status") echo '{"apiUrl":"http://stub.invalid","kind":"master"}' | out ;;
+  "project get") out <"$D/project.json" ;;
+  "environment list") out <"$D/environments.json" ;;
+  "flag list") mutate <"$D/flags.$(envfile "$env").json" | out ;;
+  "eval "*|"evaluate "*)
+    jq --arg n "${pos[1]}" '.[] | select(.feature == $n) | {name: .feature, enabled, value}' "$D/flags.$(envfile "$env").json" | out ;;
+  "feature update")
+    case "${STUB_ARCHIVE:-}" in
+      409) echo '{"detail":"Cannot make this change where change requests are enabled.","code":"change_requests_enabled"}'
+           echo "Error: PATCH http://stub.invalid/api/v1/projects/2/features/${pos[2]}/ returned 409 Conflict" >&2; exit 1 ;;
+      500) echo "Error: PATCH http://stub.invalid/api/v1/projects/2/features/${pos[2]}/ returned 500 Internal Server Error (Token abcdef123456)" >&2; exit 1 ;;
+    esac
+    echo "${pos[2]}" >>"$STUB_STATE/archived"; echo "✓ Updated feature ${pos[2]}" >&2 ;;
+  "api "*)
+    path=${pos[1]}
+    case "$path" in
+      version/) echo '{"image_tag":"2.295.2"}' | out ;;
+      api/v1/projects/*/features/\?*)
+        jq --argjson a "$(archived_json)" '.results |= map(if (.id as $i | $a | index($i)) then .is_archived = true else . end)' "$D/features.json" | out ;;
+      api/v1/projects/*/features/*/)
+        id=$(basename "$path")
+        jq --argjson a "$(archived_json)" --argjson id "$id" '.results[] | select(.id == $id) | .is_archived = (($a | index($id)) != null)' "$D/features.json" | out ;;
+      api/v1/projects/*/tags/*) out <"$D/tags.json" ;;
+      api/v1/environments/*/featurestates/*)
+        k=$(sed -E 's#api/v1/environments/([^/]+)/.*#\1#' <<<"$path"); out <"$D/featurestates.$(envfile "$k").json" ;;
+      *) echo "stub: unsupported api path $path" >&2; exit 1 ;;
+    esac ;;
+  *) echo "stub: unsupported command: ${pos[*]}" >&2; exit 1 ;;
+esac

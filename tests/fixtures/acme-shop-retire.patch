@@ -1,0 +1,115 @@
+diff --git a/.github/workflows/deploy.yml b/.github/workflows/deploy.yml
+index 51b4569..dc85159 100644
+--- a/.github/workflows/deploy.yml
++++ b/.github/workflows/deploy.yml
+@@ -8,5 +8,4 @@ jobs:
+     steps:
+       - uses: actions/checkout@v4
+       - uses: Flagsmith/setup-cli@v1
+-      # Only ship the new checkout bundle while the flag is on.
+-      - run: flagsmith eval new_checkout --test && ./scripts/deploy-checkout.sh
++      - run: ./scripts/deploy-checkout.sh
+diff --git a/app/pricing.py b/app/pricing.py
+index 89687ed..39be740 100644
+--- a/app/pricing.py
++++ b/app/pricing.py
+@@ -3,10 +3,8 @@
+ 
+ def checkout_button(flagsmith):
+     """Label for the buy button on product pages."""
+-    return flagsmith.get_feature_value("checkout_button_text") or "Add to basket"
++    return "Buy now"
+ 
+ 
+ def pricing_layout(flagsmith):
+-    if flagsmith.is_feature_enabled("new_checkout"):
+-        return "compact"
+-    return "classic"
++    return "compact"
+diff --git a/src/checkout.js b/src/checkout.js
+index 6ee926b..549c81c 100644
+--- a/src/checkout.js
++++ b/src/checkout.js
+@@ -1,13 +1,10 @@
+ import { flags } from './flagsmith.js';
+ 
+ export function checkoutSteps(cart) {
+-  if (flags().hasFeature('new_checkout')) {
+-    // One-page checkout: address, payment and review on a single screen.
+-    return ['cart', 'one-page-checkout', 'confirmation'];
+-  }
+-  return ['cart', 'address', 'payment', 'review', 'confirmation'];
++  // One-page checkout: address, payment and review on a single screen.
++  return ['cart', 'one-page-checkout', 'confirmation'];
+ }
+ 
+ export function checkoutLabel() {
+-  return flags().hasFeature('new_checkout') ? 'Checkout' : 'Proceed to checkout';
++  return 'Checkout';
+ }
+diff --git a/src/flags.js b/src/flags.js
+index 815f8e1..b082780 100644
+--- a/src/flags.js
++++ b/src/flags.js
+@@ -1,5 +1,4 @@
+ // Central registry of flag keys used by the web app.
+ export const FLAGS = {
+-  DARK_MODE: 'dark_mode',
+   BETA_BANNER: 'beta_banner',
+ };
+diff --git a/src/search.js b/src/search.js
+index f1a0161..2ac5fd1 100644
+--- a/src/search.js
++++ b/src/search.js
+@@ -1,10 +1,4 @@
+-import { flags } from './flagsmith.js';
+-
+ export function searchEndpoint(query) {
+   const q = encodeURIComponent(query);
+-  if (flags().hasFeature('legacy_search')) {
+-    return `/api/v1/search?q=${q}`;
+-  } else {
+-    return `/api/v2/search?q=${q}&fuzzy=1`;
+-  }
++  return `/api/v2/search?q=${q}&fuzzy=1`;
+ }
+diff --git a/src/theme.js b/src/theme.js
+index f29b2bd..1c31eab 100644
+--- a/src/theme.js
++++ b/src/theme.js
+@@ -1,7 +1,3 @@
+-import { flags } from './flagsmith.js';
+-import { FLAGS } from './flags.js';
+-
+ export function theme() {
+-  const dark = flags().hasFeature(FLAGS.DARK_MODE);
+-  return dark ? 'dark' : 'light';
++  return 'dark';
+ }
+diff --git a/test/stub.js b/test/stub.js
+index f60cb6a..f296ab6 100644
+--- a/test/stub.js
++++ b/test/stub.js
+@@ -8,9 +8,6 @@ export function stub(state) {
+ 
+ // What production serves today (mirrors Flagsmith).
+ export const PROD = {
+-  new_checkout: { enabled: true },
+-  legacy_search: { enabled: false },
+-  dark_mode: { enabled: true },
+   beta_banner: { enabled: true },
+   payments_kill_switch: { enabled: false },
+   recommendations_v2: { enabled: false },
+diff --git a/tests/test_pricing.py b/tests/test_pricing.py
+index 6bc6a55..2abff8e 100644
+--- a/tests/test_pricing.py
++++ b/tests/test_pricing.py
+@@ -6,7 +6,7 @@ from app.pricing import checkout_button, pricing_layout
+ class Stub:
+     """Stand-in for the Flagsmith Python SDK serving production state."""
+ 
+-    state = {"new_checkout": (True, None), "checkout_button_text": (True, "Buy now")}
++    state = {}
+ 
+     def is_feature_enabled(self, key):
+         return self.state.get(key, (False, None))[0]
