@@ -1,0 +1,19 @@
+{
+  "name": "flagsmith-flag-retire",
+  "version": "1.0.0",
+  "description": "Retire stale Flagsmith feature flags end to end with the Flagsmith CLI: prove the forward value across environments, remove dead code, open a PR, archive with rollback.",
+  "license": "MIT",
+  "keywords": [
+    "flagsmith",
+    "feature-flags",
+    "flag-debt",
+    "cleanup",
+    "agent-skill"
+  ],
+  "author": {
+    "name": "Dikshant Jangra",
+    "url": "https://github.com/DikshantJangra"
+  },
+  "repository": "https://github.com/DikshantJangra/flagsmith-flag-retire",
+  "homepage": "https://github.com/DikshantJangra/flagsmith-flag-retire"
+}

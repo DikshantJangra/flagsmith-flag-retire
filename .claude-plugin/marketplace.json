@@ -1,0 +1,15 @@
+{
+  "name": "flagsmith-flag-retire",
+  "owner": {
+    "name": "Dikshant Jangra"
+  },
+  "plugins": [
+    {
+      "name": "flagsmith-flag-retire",
+      "source": "./",
+      "description": "Retire stale Flagsmith feature flags end to end: inventory, proof, code removal, PR, archive.",
+      "version": "1.0.0"
+    }
+  ],
+  "description": "Agent Skill for retiring stale Flagsmith feature flags end to end with the Flagsmith CLI."
+}
