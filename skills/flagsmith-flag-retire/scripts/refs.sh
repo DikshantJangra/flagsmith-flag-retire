@@ -100,6 +100,16 @@ indirect=$(jq -c --argjson known "$known" '[.[] | select((.dynamic | not)
   and ((.arg | split(".") | last | gsub("[\\s,].*$"; "")) as $a | $known | index($a) | not)) | {file, line, text}]' <<<"$calls")
 result=$(jq -c --argjson i "$indirect" '. + {_indirect: $i}' <<<"$result")
 
+# Literal keys passed to a Flagsmith SDK accessor that Flagsmith has no active flag for.
+if [ -n "${RETIRE_ALL_FLAGS:-}" ]; then
+  sdk='hasFeature|isFeatureEnabled|is_feature_enabled|IsFeatureEnabled|getFeatureValue|get_feature_value|GetFeatureValue|getExperimentFlag|get_experiment_flag'
+  missing=$(rgq -e "\\b($sdk)\\(\\s*[\"'\`][A-Za-z0-9_.-]+[\"'\`]" -g '!*.md' . | to_json_lines \
+    | jq -s -c --arg all "$RETIRE_ALL_FLAGS" --arg sdk "$sdk" '($all | split("\n")) as $known
+      | [ .[] | . as $h | .text | match("\\b(?:" + $sdk + ")\\(\\s*[\"\u0027`]([A-Za-z0-9_.-]+)"; "g")
+          | .captures[0].string as $k | select($known | index($k) | not) | {name: $k, file: $h.file, line: $h.line} ]')
+  result=$(jq -c --argjson m "${missing:-[]}" '. + {_missing: $m}' <<<"$result")
+fi
+
 if [ "$mode" = count ]; then
   jq -r 'to_entries[] | select(.key | startswith("_") | not)
     | (.value.refs | map(select(.kind != "doc"))) as $r

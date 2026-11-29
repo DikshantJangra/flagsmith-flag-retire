@@ -1,7 +1,7 @@
 {
   "name": "flagsmith-flag-retire",
-  "version": "1.0.0",
-  "description": "Retire stale Flagsmith feature flags end to end with the Flagsmith CLI: prove the forward value across environments, remove dead code, open a PR, archive with rollback.",
+  "version": "1.1.0",
+  "description": "Delete a Flagsmith feature flag without changing what any user sees: prove the forward value across environments, remove dead code, open a PR, archive with rollback.",
   "license": "MIT",
   "keywords": [
     "flagsmith",

@@ -3,7 +3,7 @@ SHELL := /bin/bash
 COMPOSE := docker compose -p flagsmith-retire -f bench/docker-compose.yml
 WS ?= $(CURDIR)/demo-workspace
 
-.PHONY: help up down seed workspace demo test lint validate bench report clean
+.PHONY: try help up down seed workspace demo test lint validate bench report clean
 
 help: ## list targets
 	@grep -E '^[a-z]+:.*## ' $(MAKEFILE_LIST) | sed -E 's/:.*## /\t/' | column -t -s $$'\t'
@@ -25,11 +25,14 @@ workspace: ## fresh fixture repo bound to the demo project, in $(WS)
 
 demo: up seed workspace ## everything needed to try the skill by hand
 
+try: ## 10-second look at the scan, offline (stubbed CLI, no Docker, no account)
+	bash tests/try.sh
+
 test: ## offline test suite (stubbed CLI, no Docker)
 	bash tests/run.sh
 
 lint: ## shellcheck every script
-	shellcheck -x -S warning skills/flagsmith-flag-retire/scripts/*.sh tests/run.sh tests/stub/flagsmith bench/*.sh
+	shellcheck -x -S warning skills/flagsmith-flag-retire/scripts/*.sh tests/run.sh tests/try.sh tests/stub/flagsmith bench/*.sh
 
 validate: ## Agent Skills spec validation
 	uvx --from skills-ref agentskills validate skills/flagsmith-flag-retire

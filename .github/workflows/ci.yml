@@ -25,7 +25,7 @@ jobs:
       - name: Offline tests (stubbed Flagsmith CLI)
         run: bash tests/run.sh
       - name: Shellcheck
-        run: shellcheck -x -S warning skills/flagsmith-flag-retire/scripts/*.sh tests/run.sh tests/stub/flagsmith bench/*.sh
+        run: shellcheck -x -S warning skills/flagsmith-flag-retire/scripts/*.sh tests/run.sh tests/try.sh tests/stub/flagsmith bench/*.sh
 
   skill:
     runs-on: ubuntu-latest

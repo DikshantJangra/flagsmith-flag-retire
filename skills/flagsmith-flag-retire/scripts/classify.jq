@@ -3,7 +3,8 @@
 #
 # A flag is a retirement candidate only when Flagsmith itself proves the forward value:
 #   every environment serves the same enabled/value pair, nothing overrides it, it is not
-#   permanent or multivariate, and it has not changed for at least min_age days.
+#   permanent, operational by name or tag, under experiment, a prerequisite of another flag or multivariate, and it has not
+#   changed for at least min_age days.
 # Anything else is skipped with a human-readable reason; the rules are checked in order.
 
 def ts: sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | fromdateiso8601;
@@ -21,6 +22,13 @@ def show: if .enabled then "on" else "off" end
     | {name, id, lifecycle, flagsmith_code_refs, age_days: $age} as $base
     | if $f.permanent then
         $base + {skip: "permanent tag"}
+      elif (($f.tags // []) | any(test("kill.?switch|permanent|entitlement|^ops$"; "i")))
+           or ($f.name | test("(^|[_-])kill([_-]|$)|killswitch|^ops_"; "i")) then
+        $base + {skip: "operational by name or tag: retire by hand"}
+      elif (($f.required_by // []) | length) > 0 then
+        $base + {skip: "prerequisite of \($f.required_by | join(","))"}
+      elif $f.experiment then
+        $base + {skip: "experiment not completed"}
       elif $f.variants > 0 then
         $base + {skip: "multivariate, \($f.variants) variants: no single forward value"}
       elif ($per | any(.s == null)) then

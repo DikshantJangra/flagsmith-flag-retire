@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.1.0 — 2026-11-29
+
+- `apply.sh` searches the default branch before archiving; a remaining reference refuses, even with `--merged`.
+- Skip flags with an experiment that has not completed, and kill switch, ops or entitlement flags by name or tag.
+- `scan.sh --repo <path>` blocks flags another checkout reads.
+- Skip a flag that another flag depends on (Flagsmith itself allows archiving it).
+- `PENDING` note for unpublished change requests in governed environments.
+- Fix: `pr.sh` no longer commits work that was already uncommitted before the scan.
+- `MISSING` report for keys the code reads that Flagsmith does not have.
+- `make try`: offline look at the scan.
+
 ## 1.0.0 — 2026-11-28
 
 First release.

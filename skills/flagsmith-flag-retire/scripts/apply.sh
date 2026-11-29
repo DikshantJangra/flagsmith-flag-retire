@@ -9,7 +9,8 @@
 #      no code left need no PR.
 #   3. If any environment uses change requests, --governed-ok must be passed (explicit user consent:
 #      archiving is project-wide and Flagsmith does not route it through change requests).
-#   4. Each flag's live state is re-read; a flag that changed since the scan is skipped (drift).
+#   4. The default branch is re-searched: any remaining reference refuses, --merged or not.
+#   5. Each flag's live state is re-read; a flag that changed since the scan is skipped (drift).
 # Then, per flag: write its rollback command first, archive, read back is_archived, and confirm
 # every environment still serves the planned state. Stops at the first Flagsmith error; an HTTP 409
 # (change_requests_enabled) is never retried or worked around.
@@ -25,7 +26,7 @@ while [ $# -gt 0 ]; do
     --merged) merged=true; shift ;;
     --governed-ok) governed_ok=true; shift ;;
     --dry-run) dry=true; shift ;;
-    -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
     *) die "Unknown argument '$1'." "See: apply.sh --help" ;;
   esac
 done
@@ -60,11 +61,32 @@ if [ -n "$governed" ] && [ "$governed_ok" != true ]; then
     "Ask the user: archive directly (re-run with --governed-ok), or archive from the dashboard following your change process." 5
 fi
 
-# Gate 4: drift check against live state.
+# Gate 4: trust the code, not the claim. The default branch itself must no longer read any planned flag.
+planned=$(jq -r '.flags[].name' "$plan")
+if [ -n "$planned" ]; then
+  base=$(jq -r '.base // empty' "$dir/pr.json" 2>/dev/null || true)
+  [ -n "$base" ] || base=$(default_branch)
+  ref=$base
+  if git remote get-url origin >/dev/null 2>&1; then
+    git fetch -q origin "$base" 2>/dev/null || warn "git fetch failed; checking the last fetched origin/$base"
+    ref="origin/$base"
+  fi
+  git rev-parse -q --verify "$ref^{commit}" >/dev/null 2>&1 \
+    || die "Cannot read the default branch to confirm the code is gone." "Fetch it and re-run." 4
+  snap=$(mktemp -d)
+  git archive "$ref" | tar -x -C "$snap"
+  # shellcheck disable=SC2086
+  still=$(bash "$here/refs.sh" --count --root "$snap" $planned | awk '$2 > 0')
+  rm -rf "$snap"
+  [ -z "$still" ] || die "$ref still reads: $(printf '%s' "$still" | awk '{print $1" ("$3")"}' | tr '\n' ' ')" \
+    "Merge (and deploy) the cleanup first, or re-run scan.sh if new code started reading the flag." 4
+fi
+
+# Gate 5: drift check against live state.
 API_URL=$(jq -r .api_url "$plan"); PROJECT=$(jq -r .project.id "$plan"); export API_URL PROJECT
 live=$(bash "$here/inventory.sh")
 checked=$(jq -c --argjson live "$live" '
-  ($live.features | map({key: .name, value: {envs, last_changed, permanent, variants, tags}}) | from_entries) as $now
+  ($live.features | map({key: .name, value: {envs, last_changed, permanent, experiment, required_by, variants, tags}}) | from_entries) as $now
   | [.flags[] | {name, id, enabled, value,
       status: (if $now[.name] == null then "gone" elif $now[.name] == .snapshot then "ok" else "drift" end)}]' "$plan")
 

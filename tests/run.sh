@@ -47,15 +47,37 @@ check "--only rejects unknown flags" '[ $rc -ne 0 ] && grep -q "does_not_exist" 
 out=$(bash "$S/scan.sh" --only new_checkout 2>&1)
 check "--only narrows the plan" '[ "$(jq ".flags | length" "$plan")" = 1 ]'
 
+check "scan reads experiments in every environment" '[ "$(grep -c "experiments/" "$STUB_STATE/calls.log")" -ge 3 ]'
+out=$(STUB_EXPERIMENT=new_checkout bash "$S/scan.sh" 2>&1)
+check "running experiment skips the flag" 'grep -q "SKIP new_checkout: experiment not completed" <<<"$out"' "$out"
+out=$(STUB_NO_EXPERIMENTS=1 bash "$S/scan.sh" 2>&1); rc=$?
+check "server without Experimentation (404) still scans" '[ $rc -eq 0 ] && [ "$(jq ".flags | length" "$plan")" = 5 ]' "$out"
+out=$(STUB_PREREQ=new_checkout bash "$S/scan.sh" 2>&1)
+check "a flag another flag depends on is skipped" 'grep -q "SKIP new_checkout: prerequisite of beta_banner" <<<"$out"' "$out"
+out=$(bash "$S/scan.sh" 2>&1); rc=$?
+check "server without a change request list scans quietly" '[ $rc -eq 0 ] && ! grep -q "^PENDING" <<<"$out"' "$out"
+out=$(STUB_PENDING=1 bash "$S/scan.sh" 2>&1)
+check "unpublished change requests are reported" 'grep -q "^PENDING Production: 1 unpublished" <<<"$out"' "$out"
+other=$(mktemp -d); echo "flagsmith.hasFeature('legacy_search')" >"$other/app.js"
+out=$(bash "$S/scan.sh" --repo "$other" 2>&1)
+check "--repo blocks a flag another checkout reads" 'grep -q "BLOCKED legacy_search: also read in another repository" <<<"$out" && [ "$(jq ".flags | length" "$plan")" = 4 ]' "$out"
+echo "export const g = flagsmith.hasFeature('gift_cards')" >src/gift.js
+out=$(bash "$S/scan.sh" 2>&1)
+check "a key Flagsmith does not have is reported MISSING" 'grep -q "MISSING gift_cards: read at src/gift.js:1" <<<"$out" && [ "$(grep -c "^MISSING" <<<"$out")" -eq 1 ]' "$out"
+rm -f src/gift.js
+
 echo "classify (rule engine)"
 inv='{"envs":[{"name":"A"},{"name":"B"}],"features":[
  {"name":"idov","id":1,"permanent":false,"variants":0,"last_changed":"2020-01-01T00:00:00Z","envs":{"A":{"enabled":true,"value":null,"segment_overrides":0,"identity_overrides":2},"B":{"enabled":true,"value":null,"segment_overrides":0,"identity_overrides":0}}},
  {"name":"mv","id":2,"permanent":false,"variants":2,"last_changed":"2020-01-01T00:00:00Z","envs":{"A":{"enabled":true,"value":"x","segment_overrides":0,"identity_overrides":0},"B":{"enabled":true,"value":"x","segment_overrides":0,"identity_overrides":0}}},
  {"name":"missing","id":3,"permanent":false,"variants":0,"last_changed":"2020-01-01T00:00:00Z","envs":{"A":{"enabled":true,"value":null,"segment_overrides":0,"identity_overrides":0},"B":null}},
  {"name":"offval","id":4,"permanent":false,"variants":0,"last_changed":"2020-01-01T00:00:00.123456+00:00","envs":{"A":{"enabled":false,"value":7,"segment_overrides":0,"identity_overrides":0},"B":{"enabled":false,"value":7,"segment_overrides":0,"identity_overrides":0}}},
+ {"name":"payments_killswitch","id":6,"permanent":false,"variants":0,"tags":[],"last_changed":"2020-01-01T00:00:00Z","envs":{}},
+ {"name":"plan_gate","id":7,"permanent":false,"variants":0,"tags":["entitlement"],"last_changed":"2020-01-01T00:00:00Z","envs":{}},
  {"name":"valdiff","id":5,"permanent":false,"variants":0,"last_changed":"2020-01-01T00:00:00Z","envs":{"A":{"enabled":true,"value":"a","segment_overrides":0,"identity_overrides":0},"B":{"enabled":true,"value":"b","segment_overrides":0,"identity_overrides":0}}}]}'
 c=$(jq --argjson now "$RETIRE_NOW" --argjson min_age 30 --argjson only '[]' -f "$S/classify.jq" <<<"$inv")
 check "identity override skipped" 'jq -e ".skipped[] | select(.name==\"idov\") | .reason | test(\"identity override in A\")" <<<"$c" >/dev/null'
+check "kill switch by name and entitlement by tag skipped without a permanent tag" '[ "$(jq "[.skipped[] | select(.reason | test(\"operational\"))] | length" <<<"$c")" = 2 ]'
 check "multivariate skipped" 'jq -e ".skipped[] | select(.name==\"mv\") | .reason | test(\"multivariate\")" <<<"$c" >/dev/null'
 check "flag missing in an env skipped" 'jq -e ".skipped[] | select(.name==\"missing\") | .reason == \"missing in B\"" <<<"$c" >/dev/null'
 check "value difference alone is divergence" 'jq -e ".skipped[] | select(.name==\"valdiff\")" <<<"$c" >/dev/null'
@@ -92,7 +114,10 @@ out=$(bash "$S/apply.sh" --approve "$id" 2>&1); rc=$?
 check "unmerged PR → exit 4" '[ $rc -eq 4 ]' "$out"
 out=$(bash "$S/apply.sh" --approve "$id" --merged 2>&1); rc=$?
 check "governed env without consent → exit 5" '[ $rc -eq 5 ]' "$out"
+out=$(bash "$S/apply.sh" --approve "$id" --merged --governed-ok 2>&1); rc=$?
+check "--merged but default branch still reads the flag → exit 4" '[ $rc -eq 4 ] && grep -q "main still reads" <<<"$out"' "$out"
 check "no write attempted by refused runs" '! grep -q "^feature update" "$STUB_STATE/calls.log"'
+git branch -q -f main HEAD # the PR is merged
 
 out=$(STUB_ARCHIVE=409 bash "$S/apply.sh" --approve "$id" --merged --governed-ok 2>&1); rc=$?
 check "409 change_requests_enabled → exit 6, stops" '[ $rc -eq 6 ] && grep -q "refused by change requests (409)" <<<"$out"' "$out"
@@ -110,6 +135,25 @@ check "rollback.sh has one unarchive per archived flag" '[ "$(grep -c -- "--unar
 out=$(bash "$S/apply.sh" --approve "$id" --merged --governed-ok 2>&1)
 check "re-run is idempotent (already archived)" '[ "$(grep -c "already archived" <<<"$out")" -eq 4 ]' "$out"
 
+echo "uncommitted work"
+new_ws
+echo "// unfinished work" >>src/payments.js
+bash "$S/scan.sh" >/dev/null 2>&1
+git apply "$here/fixtures/acme-shop-retire.patch"
+bash "$S/verify.sh" >/dev/null 2>&1
+out=$(bash "$S/pr.sh" 2>&1); rc=$?
+check "pr.sh refuses to commit work from before the scan" '[ $rc -ne 0 ] && grep -q "before the scan would be committed: src/payments.js" <<<"$out" && [ "$(git rev-list --count HEAD)" = 1 ]' "$out"
+git checkout -q -- src/payments.js
+bash "$S/verify.sh" >/dev/null 2>&1
+out=$(bash "$S/pr.sh" 2>&1); rc=$?
+check "once set aside, only the cleanup is committed" '[ $rc -eq 0 ] && ! git show --name-only HEAD | grep -q payments' "$out"
+
+new_ws
+echo "// unfinished work" >>src/payments.js
+bash "$S/scan.sh" >/dev/null 2>&1
+git apply "$here/fixtures/acme-shop-retire.patch"
+bash "$S/scan.sh" >/dev/null 2>&1; bash "$S/scan.sh" >/dev/null 2>&1
+check "re-scans after editing keep only the earlier work on record" '[ "$(tail -n +2 .flagsmith-retire/baseline)" = src/payments.js ]' "$(cat .flagsmith-retire/baseline)"
 echo "lib"
 # shellcheck source=../skills/flagsmith-flag-retire/scripts/lib.sh
 r=$(. "$S/lib.sh"; printf 'Authorization: Token 0123456789abcdef key=%s.%s ser.%s\n' AbCdEfGh 0123456789abcdefghijABCDEFGHIJ0123 abcdefghijklmn | redact)

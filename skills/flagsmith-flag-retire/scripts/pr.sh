@@ -30,14 +30,12 @@ plan_id=$(cut -c1-8 "$dir/plan.sha256" 2>/dev/null) || die "No plan found." "Run
 [ "$(jq -r .head "$dir/verify.json")" = "$(git rev-parse HEAD)" ] \
   || die "HEAD moved since verify.sh ran." "Re-run verify.sh."
 
-if [ -z "$base" ]; then
-  base=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null | sed 's#^origin/##' || true)
-  for b in main master trunk develop; do
-    [ -n "$base" ] && break
-    git show-ref --verify --quiet "refs/heads/$b" && base=$b
-  done
-  [ -n "$base" ] || die "Cannot tell which branch the PR should target." "Re-run with --base <branch>."
-fi
+held=$(comm -12 <(tail -n +2 "$dir/baseline" 2>/dev/null | sed '/^$/d' | sort) <(git diff --name-only HEAD | sort))
+[ -z "$held" ] || die "Uncommitted work from before the scan would be committed: $(printf '%s' "$held" | tr '\n' ' ')" \
+  "Ask the user to commit or stash it, then re-run verify.sh and pr.sh."
+
+[ -n "$base" ] || base=$(default_branch)
+[ -n "$base" ] || die "Cannot tell which branch the PR should target." "Re-run with --base <branch>."
 branch=$(git rev-parse --abbrev-ref HEAD)
 if [ "$branch" = "$base" ]; then
   branch="chore/flagsmith-retire-$plan_id"

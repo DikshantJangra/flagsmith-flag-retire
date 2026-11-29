@@ -7,7 +7,7 @@ set -euo pipefail
 # Never let the CLI prompt or open a browser from inside a script: fail loudly instead.
 export FLAGSMITH_NO_INPUT=1
 
-export RETIRE_VERSION="1.0.0"
+export RETIRE_VERSION="1.1.0"
 STATE_DIRNAME=".flagsmith-retire"
 
 die() { # die <what went wrong> [<next step>] [<exit code>]
@@ -104,4 +104,14 @@ load_context() {
   [ -n "$PROJECT" ] || die "No Flagsmith project is bound to this directory." \
     "Run 'flagsmith init' (or set FLAGSMITH_PROJECT) and re-run."
   export API_URL PROJECT
+}
+
+default_branch() { # the branch PRs target: origin's HEAD, else the first common local name
+  local base b
+  base=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null | sed 's#^origin/##' || true)
+  for b in main master trunk develop; do
+    [ -n "$base" ] && break
+    if git show-ref --verify --quiet "refs/heads/$b"; then base=$b; fi
+  done
+  printf '%s\n' "$base"
 }

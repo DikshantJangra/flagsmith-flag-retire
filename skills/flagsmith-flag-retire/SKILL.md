@@ -4,7 +4,7 @@ description: Retires stale Flagsmith feature flags end to end with the Flagsmith
 license: MIT
 compatibility: Requires the Flagsmith CLI v2+ (authenticated via `flagsmith login` or an API key; project bound via flagsmith.json or FLAGSMITH_PROJECT), git, jq, ripgrep and bash. gh is optional for opening the PR. Tested against Flagsmith 2.295.
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
   cli: "flagsmith >= 2.0.0"
 ---
 
@@ -36,7 +36,10 @@ Copy this checklist and tick it off as you go:
 **1. Scan** (read-only). `bash scripts/scan.sh` checks the CLI, auth and project, reads every
 environment, classifies each flag, finds its code references with ripgrep and freezes a plan.
 Its default staleness threshold is the project's own `stale_flags_limit_days`; pass
-`--min-age-days N` only if the user asks for a different one. If it fails, follow its `NEXT:` line.
+`--min-age-days N` only if the user asks for a different one. Add `--repo <path>` for each other
+checkout the user says reads the same project. Report `MISSING` lines (code reads a flag Flagsmith
+does not have) and leave that code alone. A `PENDING` line means unpublished change requests exist:
+say so when you ask for approval. If it fails, follow its `NEXT:` line.
 
 **2. Approval.** Show the user the scan output as is and wait for an explicit yes to the plan id.
 That yes covers editing code and opening a PR; it does not cover archiving. If they want only some
@@ -61,7 +64,8 @@ the language in front of you, and only when the collapse is not obvious.
 and it runs the tests it detects (pass `--test-cmd "<cmd>"` if it finds none or the wrong one).
 It lists files changed outside the plan: revert them unless they are a direct consequence (for
 example an import that became unused). If tests fail and you cannot fix them without changing
-behaviour, revert that flag's edits, re-run `scan.sh --only` with the remaining flags, and tell
+behaviour, undo all your edits by hand (never `git checkout` a file that had uncommitted work),
+re-run `scan.sh --only` with the remaining flags, get a yes for the new id, edit again, and tell
 the user why.
 
 **5. PR.** `bash scripts/pr.sh` commits, pushes and opens the PR with a generated body (plan,
@@ -76,7 +80,7 @@ running build still depends on a flag someone may later delete. Ask the user, an
 | exit | meaning | what to do |
 |---|---|---|
 | 3 | the plan changed or the id is wrong | re-scan, re-approve |
-| 4 | the PR is not merged (or gh cannot tell) | ask; add `--merged` only after the user confirms |
+| 4 | the PR is not merged (or gh cannot tell), or the default branch still reads a flag | ask; add `--merged` only after the user confirms; never work around a remaining reference |
 | 5 | an environment uses change requests | explain that archiving is project-wide and Flagsmith does not route it through change requests; add `--governed-ok` only if the user explicitly agrees, otherwise they archive from the dashboard |
 | 6 | Flagsmith answered 409 `change_requests_enabled` | stop; do not retry or work around it; the user raises a change request |
 | 2 | another CLI error | show the error line; do not improvise other write commands |

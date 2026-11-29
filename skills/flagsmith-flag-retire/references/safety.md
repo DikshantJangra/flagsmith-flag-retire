@@ -80,3 +80,17 @@ the user.
 | apply.sh | 5 | governed environment, no `--governed-ok` |
 | apply.sh | 6 | Flagsmith refused with 409 change_requests_enabled |
 | verify.sh | 1 | references left or tests failing |
+
+## Further skips and gates
+
+- **Operational intent.** A tag or name that says kill switch, ops or entitlement skips the flag even
+  without a permanent tag. A kill switch that has not moved in a year is healthy, not stale.
+- **Experiments.** A flag with an experiment that has not completed is skipped. A 404 or 403 from the
+  experiments endpoint means Experimentation is not available; any other error stops the scan.
+- **Prerequisites.** A flag that another flag depends on is skipped. Flagsmith accepts the archive,
+  so nothing else would stop it.
+- **Pending change requests.** In governed environments the scan reports unpublished change requests
+  where the server lists them. This is advisory: it does not say which flags they touch.
+- **Default branch.** Before archiving, `apply.sh` fetches the default branch and searches it with the
+  same matcher as the scan. `--merged` cannot override a reference that is still there.
+- **Other repositories.** `scan.sh --repo <path>` blocks a flag that another checkout reads.

@@ -3,6 +3,10 @@
 # self-hosted Flagsmith 2.295.2 (tests/fixtures/flagsmith). Only what the skill calls is supported.
 #   STUB_STATE    dir for mutable state (archived feature ids, call log)       [required]
 #   STUB_ARCHIVE  "409" → archive fails like a change-request environment; "500" → generic error
+#   STUB_PREREQ "<feature name>" → beta_banner depends on that flag
+#   STUB_PENDING=1 → one unpublished change request
+#   STUB_EXPERIMENT "<feature name>" → that flag has a running experiment
+#   STUB_NO_EXPERIMENTS=1 → the experiments endpoint answers 404
 #   STUB_MUTATE   "<feature name>" → that flag reports a different state (drift)
 set -euo pipefail
 D="$(cd "$(dirname "$0")/../fixtures/flagsmith" && pwd)"
@@ -21,7 +25,7 @@ while [ $# -gt 0 ]; do
     *) pos+=("$1"); shift ;;
   esac
 done
-out() { if [ -n "$jqf" ]; then jq -c "$jqf"; else cat; fi; }
+out() { if [ -n "$jqf" ]; then jq -rc "$jqf"; else cat; fi; }
 envfile() { case "$1" in dev_*) echo dev ;; stg_*) echo stg ;; prd_*) echo prd ;; *) echo "unknown env $1" >&2; exit 1 ;; esac; }
 archived_json() { jq -R -s -c 'split("\n") | map(select(length > 0) | tonumber)' "$STUB_STATE/archived"; }
 mutate() { if [ -n "${STUB_MUTATE:-}" ]; then jq --arg n "$STUB_MUTATE" 'map(if .feature == $n then .enabled = (.enabled | not) else . end)'; else cat; fi; }
@@ -52,6 +56,16 @@ case "$cmd" in
         id=$(basename "$path")
         jq --argjson a "$(archived_json)" --argjson id "$id" '.results[] | select(.id == $id) | .is_archived = (($a | index($id)) != null)' "$D/features.json" | out ;;
       api/v1/projects/*/tags/*) out <"$D/tags.json" ;;
+      api/v1/environments/*/features/*/dependencies/)
+        n=${STUB_PREREQ:-}
+        jq --arg n "$n" '{results: [.results[] | select(.name == $n) | {feature: {name: "beta_banner"}, prerequisite: {id, name}}]}' "$D/features.json" | out ;;
+      api/v1/environments/*/list-change-requests/*)
+        [ -n "${STUB_PENDING:-}" ] || { echo '<!doctype html>'; exit 0; }
+        echo '{"results":[{"id":1,"committed_at":null,"deleted_at":null}]}' ;;
+      api/v1/environments/*/experiments/*)
+        [ -z "${STUB_NO_EXPERIMENTS:-}" ] || { echo "Error: GET http://stub.invalid/$path returned 404 Not Found" >&2; exit 1; }
+        n=${STUB_EXPERIMENT:-}
+        jq --arg n "$n" '{results: [.results[] | select(.name == $n) | {feature: {id}, status: "running"}]}' "$D/features.json" | out ;;
       api/v1/environments/*/featurestates/*)
         k=$(sed -E 's#api/v1/environments/([^/]+)/.*#\1#' <<<"$path"); out <"$D/featurestates.$(envfile "$k").json" ;;
       *) echo "stub: unsupported api path $path" >&2; exit 1 ;;
