@@ -1,0 +1,2 @@
+Void: a second terminal session reran bench/seed.sh at 16:50:21 IST and deleted this run's project mid-run.
+The skill stopped and archived nothing. Replaced by skill-2.

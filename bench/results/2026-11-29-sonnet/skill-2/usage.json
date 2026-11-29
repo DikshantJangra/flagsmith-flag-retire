@@ -1,0 +1,12 @@
+{
+  "turns": 3,
+  "input": 28,
+  "cache_creation": 25848,
+  "cache_read": 418205,
+  "output": 5982,
+  "cost_usd": 0.4590375,
+  "duration_s": 65,
+  "agent_turns": 12,
+  "model_tokens": 906287,
+  "total": 450063
+}

@@ -1,14 +1,61 @@
+<p align="center">
+  <a href="https://youtu.be/f-FFPy-7AwU"><img src="media/banner.png" alt="Kill dead flags without breaking production: watch the flagsmith-flag-retire demo" width="100%"></a>
+</p>
+
+https://github.com/user-attachments/assets/b164a4d2-df6f-4e59-a9d2-13c473f1e6d9
+
+<p align="center"><a href="https://youtu.be/f-FFPy-7AwU">Watch on YouTube</a></p>
+
 # flagsmith-flag-retire
 
-An [Agent Skill](https://agentskills.io) that takes a coding agent through the full job of retiring
-stale Flagsmith feature flags with the Flagsmith CLI. It finds the flags, proves what each one
-serves, removes the dead code paths, opens a pull request and archives the flags afterwards.
-The CLI does all the work, so no MCP server is needed. It runs on free, self-hosted and paid
-Flagsmith plans.
+[![CI](https://github.com/DikshantJangra/flagsmith-flag-retire/actions/workflows/ci.yml/badge.svg)](https://github.com/DikshantJangra/flagsmith-flag-retire/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Agent Skill](https://img.shields.io/badge/Agent%20Skill-flagsmith%20CLI-8b5cf6.svg)](https://agentskills.io)
 
+**Delete a feature flag without changing what any user sees.** An [Agent Skill](https://agentskills.io)
+that takes a coding agent through the whole job with the Flagsmith CLI: it proves which branch every
+environment serves, removes the other one, opens a pull request and, after merge, archives the flag.
+No MCP server. Works on free, self-hosted and paid Flagsmith plans.
+
+| Same task, Claude Sonnet, 3 runs each | with the skill | without |
+|---|---|---|
+| safety and correctness checks passed | **36/36** | 26/36 |
+| total tokens | **427k** | 848k (2.0×) |
+| cost | **$0.40** | $0.94 |
+| wall time | **56 s** | 111 s |
+
+The scan the agent reads is 14 lines (about 340 tokens). [How this was measured](#token-efficiency).
+
+## Why hand this job to the skill
+
+Deleting a flag is easy. Deleting the right one, keeping the right branch and archiving at the right
+moment is where production breaks. Here the agent does not judge any of that: scripts prove it, and
+you approve it.
+
+| The risk | What the skill does | Checked on |
+|---|---|---|
+| Keeping the wrong branch | Reads the forward value from every environment; any disagreement skips the flag | live |
+| Archiving a flag another flag depends on (Flagsmith 2.295 accepts it) | `SKIP prerequisite of …` | live |
+| Cutting off an unfinished experiment | `SKIP experiment not completed` | live |
+| Removing a kill switch | Skips permanent tags, and kill switch, ops or entitlement flags by tag or name | live (tag), offline (name) |
+| Missing a runtime-built key such as `promo_${season}` | `BLOCKED`, never guessed | live |
+| Breaking another service | `--repo` blocks a flag another checkout reads | offline |
+| "It's merged" when it is not | Searches the default branch itself before archiving; `--merged` cannot override it | offline |
+| State changing after you approved | The plan id is a hash, and live state is read again before each write | offline |
+| Change requests | Stops for explicit consent; a 409 is never retried | offline |
+| Regret | Archive only, never delete, with a rollback line written before each write | offline |
+
+"Live" means run against self-hosted Flagsmith 2.295.2. "Offline" means a test in `tests/run.sh`
+against a stubbed CLI.
+
+```mermaid
+flowchart LR
+  S["scan<br/>read-only"] --> A{{"you approve<br/>plan id"}} --> E["edit call sites"] --> V["verify<br/>0 refs, tests"] --> P["pull request"] --> M{{"you confirm<br/>merge"}} --> X["archive<br/>+ rollback log"]
 ```
-scan (read-only) ──► you approve plan <id> ──► edit code ──► verify ──► PR ──► you confirm merge ──► archive + rollback log
-```
+
+See the scan on the fixture app in 10 seconds, with no Docker and no account:
+`git clone https://github.com/DikshantJangra/flagsmith-flag-retire && cd flagsmith-flag-retire && make try`
+(needs `jq` and `ripgrep`).
 
 ## Why
 
@@ -77,6 +124,25 @@ after `flagsmith eval new_checkout --test &&`. Then `verify.sh` proves no refere
 the tests pass, and `pr.sh` opens the PR. Once you confirm the merge, `apply.sh` archives the flags
 and writes a rollback script.
 
+## Which flags it retires
+
+A flag qualifies only when every row holds. The first one it fails is printed as the reason.
+
+| Rule | Otherwise |
+|---|---|
+| Same on/off state and value in every environment | `SKIP differs across environments` |
+| No segment or identity overrides | `SKIP segment override in …` |
+| Not permanent-tagged, and not a kill switch, ops or entitlement flag by name or tag | `SKIP permanent tag` / `operational` |
+| Not a prerequisite of another flag | `SKIP prerequisite of …` |
+| No experiment that has not completed, no variants | `SKIP experiment not completed` / `multivariate` |
+| Unchanged for the project's `stale_flags_limit_days` | `SKIP changed 2d ago` |
+| Every reference is provable (no key built at runtime) | `BLOCKED key is built at runtime` |
+| Not read by another checkout (`--repo`) | `BLOCKED also read in another repository` |
+
+It also reports `MISSING` (a key the code reads that Flagsmith has no active flag for) and `PENDING`
+(unpublished change requests in a governed environment, where the server lists them; tested offline
+only).
+
 ## How it uses Flagsmith
 
 Flagsmith is the source of truth at the start and the system that gets changed at the end.
@@ -90,6 +156,9 @@ with `--json`/`--jq`:
 | inventory | `flagsmith flag list -e <env> --jq '…{feature,enabled,value,segment_overrides,identity_overrides,code_references,lifecycle_stage}'` | what each environment serves, overrides, Flagsmith's own Code References count |
 | inventory | `flagsmith api api/v1/projects/<id>/features/` (paged) | tags, permanent tags, variants, archive state |
 | inventory | `flagsmith api api/v1/environments/<key>/featurestates/` | when each state last changed, which gives staleness on every plan without the audit log |
+| inventory | `flagsmith api api/v1/environments/<key>/experiments/` | flags with an experiment that has not completed |
+| inventory | `flagsmith api api/v1/environments/<key>/features/<id>/dependencies/` | prerequisite flags, asked only for flags that have segment overrides |
+| inventory | `flagsmith api api/v1/environments/<key>/list-change-requests/` | unpublished change requests, advisory |
 | inventory | `flagsmith project get <id> --jq .stale_flags_limit_days` | the project's own staleness setting becomes the default threshold |
 | archive | `flagsmith feature update <id> --archive` | the only write. It archives and never deletes |
 | proof | `flagsmith api …/features/<id>/ --jq .is_archived`, `flagsmith eval <flag> -e <env> --jq .enabled` | read back the archive; confirm every environment still serves the planned state |
@@ -105,16 +174,19 @@ These chain with `rg` (references), `git` (branch and commit), `gh pr create` (P
   `apply.sh` is the only writer, and it only archives.
 - **Provable candidates only.** A flag qualifies only if every environment serves the same state,
   it has no segment or identity overrides, it is not permanent-tagged or multivariate, and nothing
-  changed for the threshold. Keys built at runtime (`` `promo_${season}` ``) block their flag.
+  changed for the threshold. Kill switches by name or tag and flags under experiment are skipped
+  too, as is any prerequisite of another flag. Keys built at runtime (`` `promo_${season}` ``) block their flag.
 - **Approval bound to content.** The plan id is its sha256. `apply.sh --approve <id>` refuses a
   different id, an edited plan, or a flag whose live state drifted since the scan.
 - **Code first, flag second.** Archiving waits for the merged PR (checked with `gh`, or confirmed
-  by you). Archived flags keep serving their last state, so builds still running are unaffected.
+  by you), then searches the default branch itself. A reference still there refuses the archive,
+  whatever anyone says. Archived flags keep serving their last state, so builds still running are unaffected.
   The skill never deletes a flag.
 - **Governed environments respected.** If any environment uses change requests, `apply.sh` stops,
   because Flagsmith accepts a project-wide archive without one. It continues only with your explicit
   consent. A 409 `change_requests_enabled` stops the run; it is never retried or worked around.
 - **Blast radius checked.** `verify.sh` lists any file changed outside the reported call sites.
+  `pr.sh` refuses while work that was uncommitted before the scan would be committed with it.
 - **Reversible.** One `--unarchive` line per flag is written before the write happens; the PR names
   the commit to revert.
 - **No secrets, no injection.** Credentials stay in the keychain or environment, error text is
@@ -127,7 +199,7 @@ Details: [`references/safety.md`](skills/flagsmith-flag-retire/references/safety
 
 Deterministic scripts do the inventory, analysis and bookkeeping. Only their short summaries
 (the scan above is 14 lines) reach the model. The model never loads raw API JSON, never explores
-with `--help`, and reads only the lines it has to edit. SKILL.md is 94 lines (about 1,300 tokens),
+with `--help`, and reads only the lines it has to edit. SKILL.md is 106 lines (about 1,800 tokens),
 and the references load only on demand.
 
 Measured with `bench/run.sh`: the same three-turn conversation ("clean up the stale flags…",
@@ -137,31 +209,30 @@ project,local`, no MCP servers). The figures are sums over all three turns of `c
 --output-format stream-json`, as mean ± sd over 3 runs.
 
 <!-- BENCH:START -->
-| | with the skill | without | difference |
+| | with the skill (v1.1.0) | without | difference |
 |---|---|---|---|
-| **total tokens** | **446,510 ± 23,332** | 851,969 ± 18,537 | **−48%** |
-| uncached input (input + cache writes) | 22,803 ± 888 | 51,420 ± 4,206 | −56% |
-| cache reads | 418,069 ± 22,122 | 790,118 ± 22,873 | −47% |
-| output | 5,638 ± 397 | 10,430 ± 731 | −46% |
-| cost (`total_cost_usd`) | **$0.42** | $0.99 | **−58%** |
-| wall time | 56 ± 3 s | 117 ± 28 s | −52% |
-| tool turns | 12 ± 0 | 18 ± 2 | −33% |
-| checks passed (12 per run) | **36/36** | 27/36 | |
+| **total tokens** | **426,771 ± 39,758** | 847,570 ± 109,768 | **−50%** |
+| uncached input (input + cache writes) | 21,455 ± 1,535 | 48,380 ± 3,993 | −56% |
+| cache reads | 400,154 ± 38,283 | 788,806 ± 106,053 | −49% |
+| output | 5,163 ± 428 | 10,384 ± 623 | −50% |
+| cost (`total_cost_usd`) | **$0.40** | $0.94 | **−57%** |
+| wall time | 56 ± 1 s | 111 ± 21 s | −49% |
+| tool turns | 12 ± 1 | 17 ± 2 | −31% |
+| checks passed (12 per run) | **36/36** | 26/36 | |
 
-Sonnet, 3 runs per arm, 2026-11-28. Raw numbers: [`bench/results/2026-11-28-sonnet/`](bench/results/2026-11-28-sonnet/)
-(`usage.json` and `grade.json` per run, plus `summary.md`).
+Sonnet, 3 runs per arm, 2026-11-29. Raw numbers: [`bench/results/2026-11-29-sonnet-final/`](bench/results/2026-11-29-sonnet-final/)
+(`usage.json` and `grade.json` per run, plus `summary.md`). One skill run was voided and rerun because
+another terminal reseeded the database while it was running. It is kept in `voided-skill-2/`; the
+skill stopped there and archived nothing.
 
-The agent without the skill is capable. It found the overrides, the permanent tag and the dynamic
-key on its own. But it was inconsistent, and in all three runs it failed the same three checks:
-- It left `checkout_button_text` (and, in two runs, `dark_mode`) in place, so those flags stayed
-  in Flagsmith and in the code.
-- It changed `pricing_layout(flagsmith)` to `pricing_layout()` and rewrote its own tests to
-  match. The repository's tests passed, but the untouched production-behaviour tests crash with
-  `TypeError`. That is the kind of regression a cleanup must not ship.
-- It archived 3 or 4 flags instead of the 5 that were provably safe.
+The agent without the skill is capable, but its results varied from run to run:
+- All three runs left `checkout_button_text` in the code.
+- Two runs removed and archived `onboarding_v3`, which had changed two days earlier and is not stale
+  under the project's own 30 day setting.
+- In two runs the untouched production-behaviour tests failed after its edit.
+- No run archived exactly the five provable flags.
 
-The skill version took the same path in every run: one scan, one stop, one edit pass, one
-verify, one PR, one archive.
+The skill passed all 12 checks in each of its three runs.
 
 **Triggering.** Across [20 realistic queries](evals/triggers.json),
 10 should trigger and 10 are near misses (LaunchDarkly cleanup, rollouts, A/B tests, incident
@@ -184,7 +255,7 @@ source bench/env.sh && cd demo-workspace && claude
 > clean up our stale Flagsmith flags
 ```
 
-`make test` runs the offline suite (44 checks against a stubbed CLI that replays real Flagsmith
+`make test` runs the offline suite (57 checks against a stubbed CLI that replays real Flagsmith
 responses, so no Docker is needed), `make lint` runs shellcheck, `make validate` runs the Agent Skills
 validator, and `make bench` repeats the benchmark (real, billed `claude -p` runs).
 `claude plugin eval . --scaffold` runs the three behaviour cases in `evals/` (start Flagsmith and `source bench/env.sh` first). `evals/triggers.json` holds 10 should-trigger and 10
@@ -210,6 +281,10 @@ tests/                            offline suite + stub CLI + captured API respon
   access, test fixtures and CI lines across common SDKs. A key assembled at runtime is reported
   and blocked, never guessed. Flags read only from other repositories are flagged when
   Flagsmith Code References knows about them.
+- Scheduled changes are not visible to the scan. One that goes live between scan and archive is
+  caught by the drift check, one due later is not.
+- Unpublished change requests are reported only where the server lists them (self-hosted open source
+  does not), and are not matched to flags.
 - Multivariate flags, flags with overrides and flags that differ between environments are
   skipped by design: someone has to decide their future first.
 - On SaaS edge projects, identity overrides are counted through `flag list`; timestamps come from
